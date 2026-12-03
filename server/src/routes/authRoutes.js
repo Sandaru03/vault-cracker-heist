@@ -7,6 +7,8 @@ const { verifyToken } = require('../middleware/authMiddleware');
 // Public authentication routes
 router.post('/register', authController.register);
 router.post('/login', authController.login);
+router.post('/verify-otp', authController.verifyOtp);
+router.post('/resend-otp', authController.resendOtp);
 router.post('/logout', authController.logout);
 
 // Protected session route

@@ -16,6 +16,12 @@ function verifyToken(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.purpose === 'login_otp') {
+      return res.status(403).json({
+        success: false,
+        message: 'Access Denied: Complete Email OTP verification first.'
+      });
+    }
     req.agent = decoded;
     next();
   } catch (err) {
