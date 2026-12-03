@@ -81,10 +81,52 @@ export function AuthProvider({ children }) {
       throw new Error(data.message || 'Login authentication failed.');
     }
 
+    // 2FA Email OTP required before issuing final session token
+    if (data.requiresOtp) {
+      return data;
+    }
+
     setToken(data.token);
     setAgent(data.agent);
     localStorage.setItem('vault_token', data.token);
     localStorage.setItem('vault_agent', JSON.stringify(data.agent));
+
+    return data;
+  };
+
+  const verifyLoginOtp = async (otpToken, otp) => {
+    const response = await fetch('/api/auth/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ otpToken, otp }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || 'OTP verification failed.');
+    }
+
+    setToken(data.token);
+    setAgent(data.agent);
+    localStorage.setItem('vault_token', data.token);
+    localStorage.setItem('vault_agent', JSON.stringify(data.agent));
+
+    return data;
+  };
+
+  const resendLoginOtp = async (otpToken) => {
+    const response = await fetch('/api/auth/resend-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ otpToken }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || 'Failed to resend OTP.');
+    }
 
     return data;
   };
@@ -161,6 +203,8 @@ export function AuthProvider({ children }) {
         token,
         loading,
         login,
+        verifyLoginOtp,
+        resendLoginOtp,
         register,
         playAsGuest,
         updateScore,

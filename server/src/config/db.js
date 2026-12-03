@@ -56,6 +56,22 @@ async function initDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
+    // Create agent_otps table for 2FA email OTP login verification
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS \`agent_otps\` (
+        \`id\` INT(11) NOT NULL AUTO_INCREMENT,
+        \`agent_id\` INT(11) NOT NULL,
+        \`otp_hash\` VARCHAR(255) NOT NULL,
+        \`expires_at\` BIGINT NOT NULL,
+        \`sent_at\` BIGINT NOT NULL,
+        \`attempts\` INT(11) NOT NULL DEFAULT 0,
+        \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (\`id\`),
+        INDEX \`idx_agent_otps_agent_id\` (\`agent_id\`),
+        CONSTRAINT \`fk_agent_otps_agent\` FOREIGN KEY (\`agent_id\`) REFERENCES \`agents\` (\`id\`) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
     console.log('[DB] Database schema verified and initialized successfully.');
   } catch (error) {
     console.error('[DB] Database initialization error:', error.message);
