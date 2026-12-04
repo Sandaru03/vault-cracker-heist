@@ -68,18 +68,43 @@ export function AuthProvider({ children }) {
     verifyExistingSession();
   }, []);
 
-  const login = async (email, password) => {
-    const response = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
+  const postAuthJson = async (url, payload, timeoutMs = 45000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const data = await response.json();
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-    if (!response.ok || !data.success) {
-      throw new Error(data.message || 'Login authentication failed.');
+      const rawText = await response.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error('Server returned an unexpected response. Make sure the backend server is running.');
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Authentication request failed.');
+      }
+
+      return data;
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        throw new Error('Request timed out while sending OTP. Please check your connection and try again.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
+  };
+
+  const login = async (email, password) => {
+    const data = await postAuthJson('/api/auth/login', { email, password });
 
     // 2FA Email OTP required before issuing final session token
     if (data.requiresOtp) {
@@ -95,17 +120,7 @@ export function AuthProvider({ children }) {
   };
 
   const verifyLoginOtp = async (otpToken, otp) => {
-    const response = await fetch('/api/auth/verify-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ otpToken, otp }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok || !data.success) {
-      throw new Error(data.message || 'OTP verification failed.');
-    }
+    const data = await postAuthJson('/api/auth/verify-otp', { otpToken, otp });
 
     setToken(data.token);
     setAgent(data.agent);
@@ -116,19 +131,7 @@ export function AuthProvider({ children }) {
   };
 
   const resendLoginOtp = async (otpToken) => {
-    const response = await fetch('/api/auth/resend-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ otpToken }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok || !data.success) {
-      throw new Error(data.message || 'Failed to resend OTP.');
-    }
-
-    return data;
+    return postAuthJson('/api/auth/resend-otp', { otpToken });
   };
 
   const register = async (formData) => {

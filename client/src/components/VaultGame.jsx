@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 import { cyberAudio } from '../utils/audio';
 import { useAuth } from '../context/AuthContext';
+import { fetchAndPreloadBananaPuzzle } from '../utils/bananaPuzzle';
 
 /**
  * Event-Driven Vault Game Component
  * Powered by Marc Conrad's Banana REST API (Module 2: Interoperability)
  * Features:
  * - Live Visual Banana Cipher Image from external Banana REST API
+ * - Instant Level 1 load using puzzle preloaded at login + background next-puzzle prefetching
  * - 3 Progressive security levels to crack the vault
  * - 60-second countdown timer per puzzle (pauses on modal)
  * - 3-Alert Security Strike System:
@@ -26,75 +28,60 @@ import { useAuth } from '../context/AuthContext';
  *     Alert 2: Level demotion (-1 level) + Warning Modal (1 chance left!) + 60s reset
  *     Alert 3: Maximum breach -> Operative Arrested
  */
-export default function VaultGame({ agent, onExit }) {
+export default function VaultGame({ agent, onExit, initialPuzzle = null, initialPuzzlePromise = null }) {
   const { updateScore } = useAuth();
 
-  // Game states
+  // Game states (seeded immediately if Dashboard already preloaded the Level 1 puzzle!)
   const [level, setLevel] = useState(1);
   const [alertCount, setAlertCount] = useState(0);
   const [timeLeft, setTimeLeft] = useState(60);
   const [enteredCode, setEnteredCode] = useState('');
-  const [puzzleImage, setPuzzleImage] = useState('');
-  const [internalSolution, setInternalSolution] = useState('');
-  const [imageLoading, setImageLoading] = useState(true);
+  const [puzzleImage, setPuzzleImage] = useState(initialPuzzle?.imageUrl || '');
+  const [internalSolution, setInternalSolution] = useState(initialPuzzle?.solution || '');
+  const [imageLoading, setImageLoading] = useState(!initialPuzzle);
   const [showHint, setShowHint] = useState(false);
   
   // Status and modal states
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialPuzzle);
   const [showDemotionModal, setShowDemotionModal] = useState(false);
   const [isArrested, setIsArrested] = useState(false);
   const [isVaultCracked, setIsVaultCracked] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
+  const [statusMessage, setStatusMessage] = useState('INFILTRATION ONLINE. ENTER DECRYPTION CODE.');
 
   const timerRef = useRef(null);
+  const nextPuzzlePromiseRef = useRef(null);
 
-  // Viva comment: Fetch a live puzzle image from backend or directly from Banana REST API
-  const fetchNewBananaPuzzle = async () => {
-    setImageLoading(true);
-    setShowHint(false);
-
-    try {
-      // Direct call to Marc Conrad Banana API (with full CORS support)
-      const res = await fetch('https://marcconrad.com/uob/banana/api.php?out=json');
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          imageUrl: data.question,
-          solution: String(data.solution)
-        };
-      }
-    } catch (e) {
-      console.warn('Direct Banana API call failed, trying backend proxy:', e);
-    }
-
-    try {
-      // Backend API proxy fallback
-      const res = await fetch('/api/game/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agentId: agent?.id || 9999 })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.puzzle) {
-          return {
-            imageUrl: data.puzzle.imageUrl,
-            solution: String(data._internalSolution)
-          };
-        }
-      }
-    } catch (e) {
-      console.warn('Backend proxy failed, using offline fallback:', e);
-    }
-
-    // Offline failsafe puzzle
-    return {
-      imageUrl: 'https://www.sanfoh.com/uob/banana/data/te3ddfde2fa63216d10fb60d0edn90.png',
-      solution: '0'
-    };
+  // Queue the next puzzle in the background so Level 2 / Level 3 / Alert transitions are also instant
+  const prefetchNextPuzzle = () => {
+    nextPuzzlePromiseRef.current = fetchAndPreloadBananaPuzzle(agent?.id || 9999);
   };
 
-  // Viva comment: Initialize new game mission on start
+  // Viva comment: Fetch a live puzzle image (uses prefetched puzzle when ready)
+  const fetchNewBananaPuzzle = async (usePrefetched = true) => {
+    setShowHint(false);
+
+    if (usePrefetched && nextPuzzlePromiseRef.current) {
+      const queuedPromise = nextPuzzlePromiseRef.current;
+      nextPuzzlePromiseRef.current = null;
+      setImageLoading(true);
+      try {
+        const puzzle = await queuedPromise;
+        if (puzzle?.imageUrl) {
+          prefetchNextPuzzle();
+          return puzzle;
+        }
+      } catch {
+        // Fall through to direct fetch
+      }
+    }
+
+    setImageLoading(true);
+    const puzzle = await fetchAndPreloadBananaPuzzle(agent?.id || 9999);
+    prefetchNextPuzzle();
+    return puzzle;
+  };
+
+  // Viva comment: Initialize new game mission on start / retry
   const startNewGame = async () => {
     setLoading(true);
     setIsArrested(false);
@@ -106,17 +93,51 @@ export default function VaultGame({ agent, onExit }) {
     setTimeLeft(60);
     setStatusMessage('INFILTRATION ONLINE. ENTER DECRYPTION CODE.');
 
-    const puzzle = await fetchNewBananaPuzzle();
+    const puzzle = await fetchNewBananaPuzzle(true);
     setPuzzleImage(puzzle.imageUrl);
     setInternalSolution(puzzle.solution);
     setImageLoading(false);
     setLoading(false);
   };
 
-  // Start on mount
+  // Start on mount: use preloaded first puzzle instantly if available
   useEffect(() => {
-    startNewGame();
-    return () => clearInterval(timerRef.current);
+    let isMounted = true;
+
+    const initFirstPuzzle = async () => {
+      if (initialPuzzle?.imageUrl) {
+        // Already loaded on login — zero wait! Start prefetching the next level in the background.
+        prefetchNextPuzzle();
+        return;
+      }
+
+      if (initialPuzzlePromise) {
+        try {
+          const preloaded = await initialPuzzlePromise;
+          if (isMounted && preloaded?.imageUrl) {
+            setPuzzleImage(preloaded.imageUrl);
+            setInternalSolution(preloaded.solution);
+            setImageLoading(false);
+            setLoading(false);
+            prefetchNextPuzzle();
+            return;
+          }
+        } catch {
+          // Fall back to fresh load
+        }
+      }
+
+      if (isMounted) {
+        await startNewGame();
+      }
+    };
+
+    initFirstPuzzle();
+
+    return () => {
+      isMounted = false;
+      clearInterval(timerRef.current);
+    };
   }, []);
 
   // Viva comment: 60-second countdown timer. Pauses when any modal is open!

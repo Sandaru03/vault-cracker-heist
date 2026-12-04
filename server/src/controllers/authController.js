@@ -230,11 +230,14 @@ async function login(req, res) {
     });
   } catch (error) {
     console.error('[AUTH LOGIN ERROR]:', error);
-    const isMailError = error && (error.code === 'EAUTH' || error.code === 'ESOCKET' || error.responseCode);
+    const isMailError =
+      error &&
+      (['EAUTH', 'ESOCKET', 'EDNS', 'ETIMEDOUT', 'ETIMEOUT', 'ECONNRESET'].includes(error.code) ||
+        error.responseCode);
     return res.status(500).json({
       success: false,
       message: isMailError
-        ? 'Failed to send OTP email. Check SMTP_USER / SMTP_PASS in server/.env.'
+        ? 'Failed to send OTP email. Check your internet connection and SMTP settings in server/.env.'
         : 'Internal syndicate server error during agent authentication.'
     });
   }
@@ -471,11 +474,14 @@ async function resendOtp(req, res) {
     });
   } catch (error) {
     console.error('[AUTH RESEND OTP ERROR]:', error);
-    const isMailError = error && (error.code === 'EAUTH' || error.code === 'ESOCKET' || error.responseCode);
+    const isMailError =
+      error &&
+      (['EAUTH', 'ESOCKET', 'EDNS', 'ETIMEDOUT', 'ETIMEOUT', 'ECONNRESET'].includes(error.code) ||
+        error.responseCode);
     return res.status(500).json({
       success: false,
       message: isMailError
-        ? 'Failed to resend OTP email. Check SMTP_USER / SMTP_PASS in server/.env.'
+        ? 'Failed to resend OTP email. Check your internet connection and SMTP settings in server/.env.'
         : 'Internal syndicate server error while resending OTP.'
     });
   }

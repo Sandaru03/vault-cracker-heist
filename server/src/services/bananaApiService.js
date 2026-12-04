@@ -12,9 +12,13 @@ class BananaApiService {
 
   // Viva comment: Fetch a live visual cipher puzzle from external Banana REST API
   async fetchPuzzle() {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+
     try {
       const response = await fetch(this.apiUrl, {
-        headers: { 'Accept': 'application/json' }
+        headers: { 'Accept': 'application/json' },
+        signal: controller.signal
       });
 
       if (!response.ok) {
@@ -23,6 +27,10 @@ class BananaApiService {
 
       const data = await response.json();
 
+      if (!data || !data.question || data.solution === undefined) {
+        throw new Error('Banana API returned invalid puzzle payload');
+      }
+
       return {
         success: true,
         question: data.question, // Live puzzle image URL
@@ -30,15 +38,17 @@ class BananaApiService {
         source: 'BANANA_REST_API'
       };
     } catch (error) {
-      console.warn('[BANANA API WARNING] External API unreachable, using fail-safe puzzle:', error.message);
+      console.warn('[BANANA API WARNING] External API unreachable or timed out, using fail-safe puzzle:', error.message);
       
-      // Fallback puzzle in case internet connection is unavailable during viva
+      // Fallback puzzle in case external API is slow or offline
       return {
         success: true,
         question: 'https://www.sanfoh.com/uob/banana/data/t8adba4b4a12132805a28c8b895n82.png',
         solution: '2',
         source: 'FAILSAFE_LOCAL'
       };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
